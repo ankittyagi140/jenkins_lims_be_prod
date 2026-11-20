@@ -81,36 +81,13 @@ pipeline {
 
                     export \$(grep -v '^#' .env | xargs)
 
-                    echo "♻️ Restarting services (docker compose v2)"
-                    # Stop stage stack if running (port conflict on single VM)
-                    echo "🔍 Stopping stage stack to avoid port conflicts..."
-                    docker compose -p euroasia-lims-stage -f docker-compose.stage.yml down 2>/dev/null || true
-                    # Force remove old containers with same names if they exist (do this first)
+                    echo "♻️ Restarting PROD services only (docker compose v2)"
+                    # Stage and prod run side by side on this VM with separate projects, containers,
+                    # ports (prod 8080/5432/9092/9093/5052, stage 85/5433/9090/9091/5050), DBs and
+                    # data dirs. Never stop the stage stack (dev) from the prod deploy.
                     docker compose -p euroasia-lims-prod -f "${COMPOSE_FILE}" down --remove-orphans || true
-                    # Remove any containers with conflicting names (from old deployments)
+                    # Remove leftover PROD containers from older deployments (prod names only)
                     docker rm -f lims-auth-service-prod lims-crm-prod lims-inward-prod lims-notification-prod lims-user-prod lims-sample-management-prod lims-test-management-prod lims-test-packages-prod lims-efiling-prod lims-rabbitmq-prod lims-postgres lims-pgadmin-prod LIMS-API-Gateway-PROD lims-minio-prod 2>/dev/null || true
-                    # Stop ALL MinIO containers (prod, stage, any others)
-                    echo "🔍 Stopping all MinIO containers..."
-                    docker ps -a --filter "name=minio" --format "{{.Names}}" | while read name; do
-                        if [ ! -z "\$name" ]; then
-                            echo "  Stopping: \$name"
-                            docker stop "\$name" 2>/dev/null || true
-                            docker rm -f "\$name" 2>/dev/null || true
-                        fi
-                    done
-                    # Find and stop any container using port 9090 (more aggressive)
-                    echo "🔍 Finding containers using port 9090..."
-                    for container_id in \$(docker ps -q); do
-                        if docker port "\$container_id" 2>/dev/null | grep -q ":9090"; then
-                            container_name=\$(docker ps --filter "id=\$container_id" --format "{{.Names}}")
-                            echo "  ⚠️  Stopping container using port 9090: \$container_name (\$container_id)"
-                            docker stop "\$container_id" 2>/dev/null || true
-                            docker rm -f "\$container_id" 2>/dev/null || true
-                        fi
-                    done
-                    # Wait a moment for ports to be released
-                    echo "⏳ Waiting for ports to be released..."
-                    sleep 3
                     docker compose -p euroasia-lims-prod -f "${COMPOSE_FILE}" up -d --build
 
                     echo "✅ Services deployed successfully"
