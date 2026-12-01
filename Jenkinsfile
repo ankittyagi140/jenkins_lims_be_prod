@@ -8,6 +8,7 @@ pipeline {
 
         ENV_TEMPLATE = 'env.prod.template'
         COMPOSE_FILE = 'docker-compose.prod.yml'
+        SECRETS_FILE = '/opt/lims-secrets/prod.env'
 
         API_GATEWAY_PORT = '8080'
         MAX_HEALTH_CHECK_RETRIES = '30'
@@ -70,6 +71,20 @@ pipeline {
                     if [ ! -f ".env" ]; then
                       echo "Creating .env from ${ENV_TEMPLATE}"
                       cp "${ENV_TEMPLATE}" .env
+                    fi
+
+                    # Apply VM-only secrets (e.g. GRAPH_CLIENT_SECRET) on top of the template values.
+                    if [ -f "${SECRETS_FILE}" ]; then
+                      echo "🔐 Applying secrets from ${SECRETS_FILE}"
+                      [ -n "\$(tail -c1 .env)" ] && echo >> .env
+                      while IFS= read -r line || [ -n "\$line" ]; do
+                        case "\$line" in ''|'#'*) continue ;; esac
+                        key="\${line%%=*}"
+                        sed -i "/^\${key}=/d" .env
+                        printf '%s\\n' "\$line" >> .env
+                      done < "${SECRETS_FILE}"
+                    else
+                      echo "ℹ️ No ${SECRETS_FILE}: using template values only"
                     fi
 
                     # Ensure pgAdmin port doesn't conflict with existing services on the host.
